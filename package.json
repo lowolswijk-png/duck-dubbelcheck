@@ -1,0 +1,19 @@
+{
+  "name": "duck-dubbelcheck",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate": "node scripts/validate-artifact.mjs",
+    "start": "node server.mjs",
+    "test": "node scripts/test-auth.mjs && node scripts/test-scanner.mjs"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@zxing/browser": "^0.2.1",
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

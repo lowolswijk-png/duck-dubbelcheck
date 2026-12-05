@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {passwordHash,sessionCookie,authenticated} from '../worker/auth.js';
+import worker from '../dist/server/index.js';
+const env={LOGIN_USERNAME:'testouders',LOGIN_PASSWORD_SALT:'test-salt',SESSION_SECRET:'test-session-secret-only-for-verification'};
+env.LOGIN_PASSWORD_HASH=await passwordHash('test-password',env.LOGIN_PASSWORD_SALT);
+const base='https://duck.example';
+let r=await worker.fetch(new Request(base+'/'),env);assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/login');
+r=await worker.fetch(new Request(base+'/api/items'),env);assert.equal(r.status,401);
+const post=(password,origin=base)=>new Request(base+'/login',{method:'POST',headers:{origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({username:env.LOGIN_USERNAME,password})});
+r=await worker.fetch(post('wrong'),env);assert.equal(r.headers.get('location'),'/login?error=1');
+r=await worker.fetch(post('test-password','https://foreign.example'),env);assert.equal(r.status,403);
+r=await worker.fetch(post('test-password'),env);assert.equal(r.status,303);const cookie=r.headers.get('set-cookie');assert.ok(cookie.includes('HttpOnly; Secure; SameSite=Lax'));const request=new Request(base+'/',{headers:{cookie}});assert.equal(await authenticated(request,env),true);
+r=await worker.fetch(request,env);assert.equal(r.status,200);assert.ok((await r.text()).includes('Uitloggen'));
+assert.equal(await authenticated(new Request(base+'/',{headers:{cookie:cookie.replace(/=[0-9]/,'=0')}}),env),false);
+r=await worker.fetch(new Request(base+'/logout',{method:'POST',headers:{cookie,origin:base}}),env);assert.ok(r.headers.get('set-cookie').includes('Max-Age=0'));
+console.log('PASS: eigen login, fout wachtwoord, sessiecookie, afgeschermde API, gewijzigde cookie geweigerd, uitloggen en herkomstcontrole.');
