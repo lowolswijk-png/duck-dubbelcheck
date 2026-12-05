@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {findTitle,parseTitle} from '../worker/titles.js';
+const empty=async()=>[];
+assert.equal(parseTitle('isbn:9789085748823\ntitle: Goudkoorts\n','9789085748823'),'Goudkoorts');
+assert.equal(parseTitle('isbn:9789085748700\ntitle:Verkeerd boek','9789085748823'),null);
+assert.equal(await findTitle('9789085748823',{},empty),'Donald Duck Dubbelpocket Extra 2 - Goudkoorts');
+assert.equal(await findTitle('9789085748700',{},empty),'Donald Duck Dubbelpocket Extra 1 - Monsters');
+assert.equal(await findTitle('9789085748823',{},async()=>[{title:'Eigen titel'}]),'Eigen titel');
+assert.equal(await findTitle('8712345678906',{},empty),null);
+let calls=0;globalThis.fetch=async(url)=>{calls++;assert.ok(url.endsWith('9780306406157'));return {ok:true,text:async()=> 'isbn:9780306406157\ntitle:Testtitel'}};
+assert.equal(await findTitle('9780306406157',{METADATA_CONTACT:'test@example.test'},empty),'Testtitel');assert.equal(await findTitle('9780306406157',{METADATA_CONTACT:'test@example.test'},empty),'Testtitel');assert.equal(calls,1);
+globalThis.fetch=async(url,options)=>{assert.ok(url.startsWith('https://openlibrary.org/'));assert.ok(!options.headers.contact);return{ok:true,json:async()=>({'ISBN:9780140328721':{title:'Matilda'}})}};assert.equal(await findTitle('9780140328721',{},empty),'Matilda');
+globalThis.fetch=async()=>{throw Error('offline')};assert.equal(await findTitle('9780316769488',{},empty),null);
+console.log('PASS: exacte ISBN-koppeling, gevonden titel, eigen titel behouden, ontbrekende metadata, caching en onbereikbare bron.');
