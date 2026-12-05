@@ -1,15 +1,16 @@
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
-const elements=new Map();let callback,stops=0,submits=0;
-function el(id){if(!elements.has(id))elements.set(id,{value:'',checked:false,disabled:false,classList:{add(){},remove(){},toggle(){}},requestSubmit(){submits++},replaceChildren(){},append(){},style:{}});return elements.get(id)}
-const context=vm.createContext({document:{getElementById:el,addEventListener(){},createElement:()=>el(Math.random())},window:{addEventListener(){}},navigator:{mediaDevices:{getUserMedia(){}},vibrate(){}},fetch:async()=>({ok:true,json:async()=>[]}),BrowserMultiFormatReader:class{async decodeFromConstraints(constraints,video,cb){assert.equal(constraints.video.facingMode.ideal,'environment');callback=cb;return {stop(){stops++}}}},console});
+const elements=new Map();let callback,stops=0,submits=0,now=10000,releaseFirst,first=true,failNext=false;
+const posts=[],saved=new Set(['5901234123457']);
+function el(id){if(!elements.has(id)){const classes=new Set();elements.set(id,{value:'',checked:false,disabled:false,textContent:'',classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},requestSubmit(){submits++},replaceChildren(){this.children=[]},append(child){(this.children??=[]).push(child)},style:{}})}return elements.get(id)}
+const context=vm.createContext({document:{getElementById:el,addEventListener(){},createElement:()=>el(Math.random())},window:{addEventListener(){}},navigator:{mediaDevices:{getUserMedia(){}},vibrate(){}},Date:{now:()=>now},fetch:async(path,options)=>{if(options?.method==='POST'){const body=JSON.parse(options.body);posts.push(body);if(first){first=false;await new Promise(resolve=>releaseFirst=resolve)}if(failNext){failNext=false;return{ok:false,status:503,json:async()=>({error:'Tijdelijk offline'})}}const added=!saved.has(body.ean);saved.add(body.ean);return{ok:true,json:async()=>({added})}}return{ok:true,json:async()=>[]}},BrowserMultiFormatReader:class{async decodeFromConstraints(constraints,video,cb){assert.equal(constraints.video.facingMode.ideal,'environment');callback=cb;return{stop(){stops++}}}},console});
 vm.runInContext(readFileSync('worker/client.js','utf8').replace(/^\uFEFF?import .*\r?\n/,''),context);
-await new Promise(r=>setTimeout(r,0));el('bulkMode').checked=true;await el('cameraButton').onclick();
-const result={getText:()=> '9780140328721'},c={stop(){stops++}};
-callback(result,null,c);assert.equal(submits,1);assert.equal(stops,0);callback(result,null,c);assert.equal(submits,1);
-el('nextScan').onclick();callback(result,null,c);assert.equal(submits,2);assert.equal(stops,0);
-await el('cameraButton').onclick();assert.equal(stops,1);
-el('bulkMode').checked=false;await el('cameraButton').onclick();callback(result,null,c);assert.equal(submits,3);assert.ok(stops>=2);
-console.log('PASS: achtercamera, bulkcamera blijft aan, herhaalde scans geblokkeerd, volgende scan, camera sluiten en enkele scan.');
-
+await new Promise(r=>setImmediate(r));el('bulkMode').checked=true;el('bulkMode').onchange();assert.ok(el('checkForm').classList.contains('hidden'));await el('cameraButton').onclick();
+const scan=code=>callback({getText:()=>code},null,{stop(){stops++}});
+scan('9780140328721');scan('9780140328721');scan('4006381333931');scan('9780140328722');await new Promise(r=>setImmediate(r));assert.equal(posts.length,1);assert.equal(submits,0);assert.equal(stops,0);assert.equal(el('ean').value,'');
+releaseFirst();await vm.runInContext('bulkSession.queue',context);assert.equal(posts.length,2);assert.equal(el('sessionCount').textContent,'Deze sessie: 2 toegevoegd');assert.deepEqual(posts[0],{ean:'9780140328721',supplement:'',issue:'',title:'Donald Duck'});assert.equal(stops,0);
+scan('5901234123457');await vm.runInContext('bulkSession.queue',context);assert.equal(el('result').children[0].textContent,'Al in de collectie');assert.equal(el('sessionCount').textContent,'Deze sessie: 2 toegevoegd');
+failNext=true;scan('9780306406157');await vm.runInContext('bulkSession.queue',context);assert.ok(el('result').children[0].textContent.includes('Niet opgeslagen'));const before=posts.length;scan('9780306406157');await vm.runInContext('bulkSession.queue',context);assert.equal(posts.length,before);now+=3000;scan('9780306406157');await vm.runInContext('bulkSession.queue',context);assert.equal(el('sessionCount').textContent,'Deze sessie: 3 toegevoegd');
+await el('cameraButton').onclick();assert.equal(stops,1);el('bulkMode').checked=false;el('bulkMode').onchange();assert.ok(!el('checkForm').classList.contains('hidden'));await el('cameraButton').onclick();scan('9780140328721');assert.equal(submits,1);assert.ok(stops>=2);
+console.log('PASS: automatisch opslaan, geen EAN-invoer of bevestiging, doorlopend scannen, wachtrij, dubbele scans, bestaande Duck, fout/herpoging en enkele scan.');
